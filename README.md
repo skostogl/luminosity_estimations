@@ -62,6 +62,24 @@ processes:
   crab_cavity_noise: true
 ```
 
+The particle species and the ring constants (until now hard-coded for protons in
+the LHC) are also optional sections, with today's values as defaults:
+
+```yaml
+species: proton                    # or {name: ..., charge: ..., mass_GeV: ...}
+machine:
+  frev_Hz: 11245.5
+  circumference_m: 26658.8832
+  harmonic: 35640
+  slip_factor: 0.0003481167216
+  U0_GeV: 5.945310143e-06          # energy loss per turn, protons at 7 TeV
+```
+
+For a species other than protons, `machine.U0_GeV` and the damping times
+(`IBS_SR.tauSRxy_hours`, `tauSRl_hours`) must be given: the built-in values are
+for protons. The luminosity integrals still use the proton mass, so ion
+luminosities are not trustworthy yet.
+
 ## Speed
 
 The luminosity integrals hand scipy compiled integrands (`scipy.LowLevelCallable`)

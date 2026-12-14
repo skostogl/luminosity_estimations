@@ -17,6 +17,9 @@ import matplotlib.dates as mdates
 from scipy.constants import c as clight
 from scipy.optimize import least_squares
 from .luminosity import integrals as lumi_integrals
+from . import machine as machine_module
+from . import species as species_module
+from .state import BeamState, add_legacy_properties
 from datetime import datetime
 import yaml
 #from scipy.integrate import cumtrapz
@@ -58,26 +61,32 @@ def resolve_data_path(path, config_path):
     return path
 
 
+@add_legacy_properties
 class LumiModel:
     def __init__(self, config_path="config.yaml"):
         with open(config_path, 'r') as file:
             config = yaml.safe_load(file)
         self.config = config  # the parsed configuration, as read
 
+        # species, ring and the state of each beam (current_inten_B1 etc. are properties on self.beams)
+        self.species            = species_module.from_config(config)
+        self.machine            = machine_module.from_config(config, self.species)
+        self.beams              = [BeamState(), BeamState()]
+
         # general parameters
         self.verbose            = config["verbose"]
-        self.frev               = 11245.5
-        self.En                 = config["energy_GeV"]
-        self.E0                 = 0.93828
-        self.gamma              = self.En/self.E0
+        self.frev               = self.machine.frev_Hz
+        self.En                 = config["energy_GeV"]   # per charge
+        self.E0                 = self.species.mass_GeV
+        self.gamma              = self.species.gamma(self.En)
         self.betar              = 1
         self.VRF_V              = config["VRF_MV"]*1e6
         self.V0                 = self.VRF_V/1e9
-        self.etap               = 0.0003481167216
-        self.circ               = 26658.8832
-        self.h                  = 35640
-        self.nc                 = 1 # charge
-        self.U0                 = 5.945310143e-06 # energy loss per turn
+        self.etap               = self.machine.slip_factor
+        self.circ               = self.machine.circumference_m
+        self.h                  = self.machine.harmonic
+        self.nc                 = self.species.charge
+        self.U0                 = self.machine.U0_GeV # energy loss per turn
 
 
         # bunch length
@@ -103,19 +112,11 @@ class LumiModel:
             self.tauSRl_s           = None
 
         if (self.tauSRxy_s is None) or (self.tauSRl_s is None):
-
-            if np.isclose(self.En, 6500.0):                        
-                self.tauSRxy_s      = 64.7*3600;      
-                self.tauSRl_s       = 32.35*3600;    
-            elif np.isclose(self.En, 6800.0):
-                self.tauSRxy_s      = 56.5*3600;      
-                self.tauSRl_s       = 28.25*3600;    
-            elif np.isclose(self.En, 7000.0):    
-                self.tauSRxy_s      = 51.8*3600;     
-                self.tauSRl_s       = 25.9*3600;  
-            elif  np.isclose(self.En, 450.0):    
-                self.tauSRxy_s      = 194970.7772*3600.0 
-                self.tauSRl_s       = 97485.38859*3600.0 
+            # both from the machine's table (energies 450, 6500, 6800, 7000 GeV), if it has this energy
+            tau_xy_s, tau_l_s = self.machine.sr_damping_times_s(self.En, self.species)
+            if tau_xy_s is not None:
+                self.tauSRxy_s      = tau_xy_s
+                self.tauSRl_s       = tau_l_s
 
         if self.flag_SR_collider: # computes the SR growth witn xtrack for the collider
             self.SR_collider()
