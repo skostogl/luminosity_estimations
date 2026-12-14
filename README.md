@@ -24,6 +24,44 @@ To select a different folder:
 python3 example_hllhc.py config_2041.yaml --output-dir /path/to/results
 ```
 
+After `pip install -e .` the same run is also `lumimodel run config_2041.yaml`, and
+from Python:
+
+```python
+from lumimodel import run_fill
+model, results = run_fill("config_2041.yaml")   # results: one row per time step
+```
+
+The code is in the `lumimodel` package:
+
+| Module | Content |
+|---|---|
+| `simulation.py` | `run_fill()`: the fill loop, one time step after the other |
+| `schedule.py` | cryo step, crab-cavity ramp, IBS lookup-table switch |
+| `initial.py` | starting beam data from the config (or measured data for a replay) |
+| `model.py` | `LumiModel`: beam and machine state, physics processes, levelling |
+| `luminosity/integrals.py` | luminosity integrals and luminous-region profiles |
+| `outputs.py`, `plotting.py` | `results.parquet`, plots, performance numbers |
+
+The old module names `lumi_class`, `lumi_integrals` and `useful_tools` still
+work. Two optional config sections hold the scenario choices that used to be
+fixed in `example_hllhc.py`; leaving them out keeps today's values:
+
+```yaml
+schedule:
+  cryo_step_lumi: 2.5e+38            # target during the cryo step; applied if the final target is >= this
+  cryo_step_hold_min: 10
+  cryo_step_ramp_end_min: 20
+  crab_ramp_min_target_lumi: 4.0e+38 # crab ramp only if the final target is above this
+  crab_ramp_end_min: 20
+  ibs_table_switch: true             # switch the IBS lookup table at beta* = ibs_table_switch_beta_m
+  ibs_table_switch_beta_m: 0.15
+processes:
+  coupling: true
+  extra_blowup: true
+  crab_cavity_noise: true
+```
+
 ## Speed
 
 The luminosity integrals hand scipy compiled integrands (`scipy.LowLevelCallable`)

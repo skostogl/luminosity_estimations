@@ -24,5 +24,12 @@ filling = ["fillingpatterns"]
 # SR and IBS from a collider model instead of the lookup tables
 xsuite = ["xtrack", "xibs"]
 
+[project.scripts]
+lumimodel = "lumimodel.cli:main"
+
 [tool.setuptools]
+# lumi_class, lumi_integrals and useful_tools are the old module names, kept as aliases of the package modules
 py-modules = ["lumi_class", "lumi_integrals", "useful_tools"]
+
+[tool.setuptools.packages.find]
+include = ["lumimodel*"]
