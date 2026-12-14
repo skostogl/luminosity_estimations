@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumimodel"
+version = "0.1.0"
+description = "Luminosity evolution model for the LHC and HL-LHC: IBS, radiation damping, burn-off and levelling"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "numba",
+    "pyyaml",
+    "matplotlib",
+    "pyarrow",
+]
+
+[project.optional-dependencies]
+# filling scheme from measured bunch intensities (compute_filling_scheme: true)
+filling = ["fillingpatterns"]
+# SR and IBS from a collider model instead of the lookup tables
+xsuite = ["xtrack", "xibs"]
+
+[tool.setuptools]
+py-modules = ["lumi_class", "lumi_integrals", "useful_tools"]

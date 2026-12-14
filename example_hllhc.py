@@ -50,7 +50,6 @@ import itertools
 import numpy as np                          
 import pandas as pd
 import matplotlib.pyplot as plt    
-import fillingpatterns as fp   
 from scipy.interpolate import RegularGridInterpolator as rgi
 import matplotlib.dates as mdates
 from scipy.constants import c as clight
@@ -58,7 +57,6 @@ from scipy.optimize import least_squares
 import lumi_integrals
 from importlib import reload
 from datetime import datetime
-import tree_maker
 import time
 
 

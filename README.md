@@ -1,5 +1,14 @@
 # Luminosity estimations
 
+Install once, from the repository folder; the code is then importable from any
+folder:
+
+```bash
+pip install -e .              # numpy, scipy, pandas, numba, pyyaml, matplotlib, pyarrow
+pip install -e ".[filling]"   # + fillingpatterns, for compute_filling_scheme: true
+pip install -e ".[xsuite]"    # + xtrack and xibs, for SR/IBS from a collider model
+```
+
 Run an HL-LHC luminosity estimate by passing the YAML configuration file:
 
 ```bash

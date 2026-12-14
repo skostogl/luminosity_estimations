@@ -11,8 +11,6 @@ import itertools
 import numpy as np                          
 import pandas as pd
 import matplotlib.pyplot as plt
-#https://github.com/PyCOMPLETE/FillingPatterns       
-import fillingpatterns as fp   
 from scipy.interpolate import RegularGridInterpolator as rgi
 import matplotlib.dates as mdates
 from scipy.constants import c as clight
@@ -712,6 +710,7 @@ class LumiModel:
                     
             self.number_of_bunches = len(idx_b1)
                 
+            import fillingpatterns as fp  # optional dependency: https://github.com/PyCOMPLETE/FillingPatterns
             patt = fp.FillingPattern(filling_scheme["beam1"], filling_scheme["beam2"])               
             patt.compute_beam_beam_schedule(n_lr_per_side=21) 
             self.patt = patt
