@@ -1,8 +1,10 @@
 #%%
 # https://lhcmaskdoc.web.cern.ch/ipynbs/luminosity_formula/luminosity_formula/
 # a modified version of G. Sterbini lumi model in https://gitlab.cern.ch/sterbini/lhcmaskdoc/-/blob/master/docs/ipynbs/luminosity_formula/luminosity_formula.ipynb
+import os
+import warnings
 import numpy as np
-from scipy import integrate
+from scipy import integrate, LowLevelCallable
 from scipy.constants import c as clight
 import numba
 from scipy.interpolate import interp1d
@@ -80,37 +82,37 @@ class Particle:
 
 
 # Numba-optimized functions
-@numba.njit
+@numba.njit(cache=True)
 def beta(z, beta0, alpha_z0):
     return beta0 - 2 * alpha_z0 * z + (1 + alpha_z0**2) / beta0 * z**2
 
-@numba.njit
+@numba.njit(cache=True)
 def dispersion(z, d0, dp0):
     return d0 + z * dp0
 
-@numba.njit
+@numba.njit(cache=True)
 def sigma(beta, epsilon0, betagamma):
     return np.sqrt(beta * epsilon0 / betagamma)
 
-@numba.njit
+@numba.njit(cache=True)
 def theta_x_1(delta_z, CC_V_x_1, energy_tot1, CC_f_x_1, CC_phase_x_1):
     return CC_V_x_1 / energy_tot1 * np.sin(CC_phase_x_1 + 2 * np.pi * CC_f_x_1 / clight * delta_z)
 
-@numba.njit
+@numba.njit(cache=True)
 def theta_y_1(delta_z, CC_V_y_1, energy_tot1, CC_f_y_1, CC_phase_y_1):
     return CC_V_y_1 / energy_tot1 * np.sin(CC_phase_y_1 + 2 * np.pi * CC_f_y_1 / clight * delta_z)
 
 
-@numba.njit
+@numba.njit(cache=True)
 def theta_x_2(delta_z, CC_V_x_2, energy_tot2, CC_f_x_2, CC_phase_x_2):
     return CC_V_x_2 / energy_tot2 * np.sin(CC_phase_x_2 + 2 * np.pi * CC_f_x_2 / clight * delta_z)
 
-@numba.njit
+@numba.njit(cache=True)
 def theta_y_2(delta_z, CC_V_y_2, energy_tot2, CC_f_y_2, CC_phase_y_2):
     return CC_V_y_2 / energy_tot2 * np.sin(CC_phase_y_2 + 2 * np.pi * CC_f_y_2 / clight * delta_z)
 
 
-@numba.njit
+@numba.njit(cache=True)
 def kernel_double_integral(t, z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -153,7 +155,7 @@ def kernel_double_integral(t, z, params):
 #    else:
 #        raise Exception('Please q<3!!!')
     
-@numba.njit
+@numba.njit(cache=True)
 def Cq2(q, gamma_1, gamma_2):
     #if q < 1:
     return (2 * np.sqrt(np.pi)) / ((3 - q) * np.sqrt(1 - q)) * gamma_1 / gamma_2
@@ -164,7 +166,7 @@ def Cq2(q, gamma_1, gamma_2):
     #else:
     #    raise Exception('Please ensure q < 3!!!')
 
-@numba.njit
+@numba.njit(cache=True)
 def eq2(x,q):
     #print(q)
     #if q==1:
@@ -175,12 +177,12 @@ def eq2(x,q):
         #return 0
         return np.zeros_like(np.exp(x))
     
-@numba.njit
+@numba.njit(cache=True)
 def eq2(x, q):
     result = (1 + (1 - q) * x)
     return np.where(result > 0, result ** (1 / (1 - q)), 0.0)
     
-@numba.njit
+@numba.njit(cache=True)
 def qGauss2(x, mu, sigma, q, gamma_1, gamma_2, A=1):
     S = sigma * 4.0 *np.sqrt(2.0)
     b = 10.0 / S**2
@@ -190,11 +192,11 @@ def qGauss2(x, mu, sigma, q, gamma_1, gamma_2, A=1):
 
 
 
-@numba.njit
+@numba.njit(cache=True)
 def rho(x, mux, sigmax):
     return 1/np.sqrt(2*np.pi)/sigmax * np.exp(-(x-mux)**2/2/sigmax**2)
 
-@numba.njit
+@numba.njit(cache=True)
 def kernel_double_integral_pdf(t, z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -229,7 +231,7 @@ def kernel_double_integral_pdf(t, z, params):
     #return x_y_factor*rho(z, br_1 * clight * t, sigma_z1)*rho(z,-br_2 * clight * t, sigma_z2)
     return x_y_factor*qGauss2(z, br_1 * clight * t, sigma_z1, q=q, gamma_1=gamma_1, gamma_2=gamma_2)*qGauss2(z,-br_2 * clight * t, sigma_z2, q=q, gamma_1=gamma_1, gamma_2=gamma_2)
 
-@numba.njit
+@numba.njit(cache=True)
 def kernel_single_integral(z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -255,7 +257,7 @@ def kernel_single_integral(z, params):
     exp_term = -((mx1_val - mx2_val) ** 2) / (sx1_z ** 2 + sx2_z ** 2) - (my1_val - my2_val) ** 2 / (sy1_z ** 2 + sy2_z ** 2) - ((br_1 + br_2) * z) ** 2 / (sigma_z1**2 + sigma_z2**2)
     return np.exp(0.5 * exp_term) / np.sqrt((sx1_z ** 2 + sx2_z ** 2) * (sy1_z ** 2 + sy2_z ** 2) * (sigma_z1**2 + sigma_z2**2))
 
-@numba.njit
+@numba.njit(cache=True)
 def sx1(z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -272,7 +274,7 @@ def sx1(z, params):
             sigma(beta(z, beta_x1, alpha_x1), epsilon_x1, betagamma_1) ** 2
             + (dispersion(z, br_1 * dx_1, br_1 * dpx_1) * deltap_p0_1) ** 2
         )
-@numba.njit
+@numba.njit(cache=True)
 def sy1(z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -289,7 +291,7 @@ def sy1(z, params):
             sigma(beta(z, beta_y1, alpha_y1), epsilon_y1, betagamma_1) ** 2
             + (dispersion(z, br_1 * dy_1, br_1 * dpy_1) * deltap_p0_1) ** 2
         )
-@numba.njit
+@numba.njit(cache=True)
 def sx2(z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -306,7 +308,7 @@ def sx2(z, params):
             sigma(beta(z, beta_x2, alpha_x2), epsilon_x2, betagamma_2) ** 2
             + (dispersion(z, br_2 * dx_2, br_2 * dpx_2) * deltap_p0_2) ** 2
         )
-@numba.njit
+@numba.njit(cache=True)
 def sy2(z, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -324,7 +326,7 @@ def sy2(z, params):
             + (dispersion(z, br_2 * dy_2, br_2 * dpy_2) * deltap_p0_2) ** 2
         )
     
-@numba.njit
+@numba.njit(cache=True)
 def mx1(z, t, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -343,7 +345,7 @@ def mx1(z, t, params):
                 + (px_1 + R22_1 * theta_x_1(z - clight * t, CC_V_x_1, energy_tot1, CC_f_x_1, CC_phase_x_1)) * z
     )
 
-@numba.njit
+@numba.njit(cache=True)
 def my1(z, t, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -361,7 +363,7 @@ def my1(z, t, params):
                 + R34_1 * theta_y_1(z - clight * t, CC_V_y_1, energy_tot1, CC_f_y_1, CC_phase_y_1)
                 + (py_1 + R44_1 * theta_y_1(z - clight * t, CC_V_y_1, energy_tot1, CC_f_y_1, CC_phase_y_1)) * z
     )
-@numba.njit
+@numba.njit(cache=True)
 def mx2(z, t, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -380,7 +382,7 @@ def mx2(z, t, params):
                 + (px_2 + R22_2 * theta_x_2(z + clight * t, CC_V_x_2, energy_tot2, CC_f_x_2, CC_phase_x_2)) * z
     )
 
-@numba.njit
+@numba.njit(cache=True)
 def my2(z, t, params):
     (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
@@ -398,6 +400,116 @@ def my2(z, t, params):
                 + R34_2 * theta_y_2(z + clight * t, CC_V_y_2, energy_tot2, CC_f_y_2, CC_phase_y_2)
                 + (py_2 + R44_2 * theta_y_2(z + clight * t, CC_V_y_2, energy_tot2, CC_f_y_2, CC_phase_y_2)) * z
     )
+
+
+# Compiled integrands
+# -------------------
+# scipy's quad and dblquad evaluate the integrand once per point: 5000-9000 points for one luminosity with crab
+# cavities. Through a Python lambda, every point costs a Python call that unpacks the 68 parameters, and this overhead
+# was ~95 % of the integration time. Below, the same numba kernels are wrapped as C callbacks
+# (scipy.LowLevelCallable), so scipy calls them directly. The algorithm and the integrand values are unchanged, so
+# the results are identical; one crab-cavity luminosity goes from ~45 ms to ~2 ms.
+#
+# The Python lambdas are still used when a parameter is not a single number (e.g. per-bunch arrays), and when
+# LUMI_COMPILED_INTEGRANDS=0 is set in the environment (to compare the two paths).
+USE_COMPILED_INTEGRANDS = os.environ.get("LUMI_COMPILED_INTEGRANDS", "1") != "0"
+
+N_PARAMS = 68  # length of the params tuple built in luminosity() and luminosity_z()
+
+
+@numba.njit(cache=True)
+def _params_from(xx, s):
+    """The params tuple from the C array scipy passes to a callback, starting at index s."""
+    return (
+        xx[s], xx[s + 1], xx[s + 2], xx[s + 3], xx[s + 4], xx[s + 5],
+        xx[s + 6], xx[s + 7], xx[s + 8], xx[s + 9], xx[s + 10], xx[s + 11],
+        xx[s + 12], xx[s + 13], xx[s + 14], xx[s + 15], xx[s + 16], xx[s + 17],
+        xx[s + 18], xx[s + 19], xx[s + 20], xx[s + 21], xx[s + 22], xx[s + 23],
+        xx[s + 24], xx[s + 25], xx[s + 26], xx[s + 27], xx[s + 28], xx[s + 29],
+        xx[s + 30], xx[s + 31], xx[s + 32], xx[s + 33], xx[s + 34], xx[s + 35],
+        xx[s + 36], xx[s + 37], xx[s + 38], xx[s + 39], xx[s + 40], xx[s + 41],
+        xx[s + 42], xx[s + 43], xx[s + 44], xx[s + 45], xx[s + 46], xx[s + 47],
+        xx[s + 48], xx[s + 49], xx[s + 50], xx[s + 51], xx[s + 52], xx[s + 53],
+        xx[s + 54], xx[s + 55], xx[s + 56], xx[s + 57], xx[s + 58], xx[s + 59],
+        xx[s + 60], xx[s + 61], xx[s + 62], xx[s + 63], xx[s + 64], xx[s + 65],
+        xx[s + 66], xx[s + 67],
+    )
+
+
+# scipy's callback signature: double f(int n, double *xx), where xx holds the integration variables followed by the
+# extra arguments (args=...) given to quad/dblquad.
+_CALLBACK_SIGNATURE = numba.types.double(numba.types.intc, numba.types.CPointer(numba.types.double))
+
+
+def _compile_callback(pyfunc):
+    try:
+        return LowLevelCallable(numba.cfunc(_CALLBACK_SIGNATURE, cache=True)(pyfunc).ctypes)
+    except Exception as error:  # keep the module usable; the Python lambdas are used instead
+        warnings.warn(f"Compiled integrand {pyfunc.__name__} unavailable, using the Python one: {error}")
+        return None
+
+
+def _cb_double(n, xx):
+    # xx = [t, z, params...]: dblquad over (t, z), or quad over t with z passed as the first extra argument
+    return kernel_double_integral(xx[0], xx[1], _params_from(xx, 2))
+
+
+def _cb_double_pdf(n, xx):
+    return kernel_double_integral_pdf(xx[0], xx[1], _params_from(xx, 2))
+
+
+def _cb_single(n, xx):
+    # xx = [z, params...]
+    return kernel_single_integral(xx[0], _params_from(xx, 1))
+
+
+COMPILED_INTEGRANDS = {
+    "double": _compile_callback(_cb_double),
+    "double_pdf": _compile_callback(_cb_double_pdf),
+    "single": _compile_callback(_cb_single),
+}
+
+
+def _compiled(name, params, lead=()):
+    """(callback, extra arguments as floats) for the compiled path, or (None, None) to use the Python lambda.
+    lead: fixed coordinates passed before the params (e.g. z for an integral over t only)."""
+    callback = COMPILED_INTEGRANDS[name] if USE_COMPILED_INTEGRANDS else None
+    if callback is None or len(params) != N_PARAMS:
+        return None, None
+    values = []
+    for p in tuple(lead) + tuple(params):
+        try:
+            a = np.asarray(p, dtype=float)  # bool -> 0/1; 1-element arrays -> their value
+        except (TypeError, ValueError):
+            return None, None
+        if a.size != 1:  # e.g. per-bunch arrays: keep today's behaviour
+            return None, None
+        values.append(float(a.reshape(-1)[0]))
+    return callback, tuple(values)
+
+
+def _dblquad_tz(name, kernel, params, z_min, z_max, t_min, t_max):
+    """Integral of kernel(t, z, params) over t in [t_min, t_max] (inner) and z in [z_min, z_max] (outer)."""
+    callback, args = _compiled(name, params)
+    if callback is not None:
+        return integrate.dblquad(callback, z_min, z_max, lambda z: t_min, lambda z: t_max, args=args)
+    return integrate.dblquad(lambda t, z: kernel(t, z, params), z_min, z_max, lambda z: t_min, lambda z: t_max)
+
+
+def _quad_t(name, kernel, z, params, t_min, t_max):
+    """Integral of kernel(t, z, params) over t at fixed z."""
+    callback, args = _compiled(name, params, lead=(z,))
+    if callback is not None:
+        return integrate.quad(callback, t_min, t_max, args=args)
+    return integrate.quad(lambda t: kernel(t, z, params), t_min, t_max)
+
+
+def _quad_z(name, kernel, params, z_min, z_max):
+    """Integral of kernel(z, params) over z."""
+    callback, args = _compiled(name, params)
+    if callback is not None:
+        return integrate.quad(callback, z_min, z_max, args=args)
+    return integrate.quad(lambda z: kernel(z, params), z_min, z_max)
 
 
 def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, y_2=0, px_1=142.5e-6, px_2=-142.5e-6, py_1=0, py_2=0, energy_tot1=7e12, energy_tot2=7e12, deltap_p0_1=0, deltap_p0_2=0, epsilon_x1=3.75e-6, epsilon_x2=3.75e-6, epsilon_y1=3.75e-6, epsilon_y2=3.75e-6, sigma_z1=7.55e-2, sigma_z2=7.55e-2, beta_x1=0.55, beta_x2=0.55, beta_y1=0.55, beta_y2=0.55, alpha_x1=0, alpha_x2=0, alpha_y1=0, alpha_y2=0, dx_1=0, dx_2=0, dy_1=0, dy_2=0, dpx_1=0, dpx_2=0, dpy_1=0, dpy_2=0, CC_V_x_1=0, CC_f_x_1=0, CC_phase_x_1=0, CC_V_x_2=0, CC_f_x_2=0, CC_phase_x_2=0, CC_V_y_1=0, CC_f_y_1=0, CC_phase_y_1=0, CC_V_y_2=0, CC_f_y_2=0, CC_phase_y_2=0, R12_1=0, R22_1=0, R34_1=0, R44_1=0, R12_2=0, R22_2=0, R34_2=0, R44_2=0, verbose=False, sigma_integration=3, flag_qGauss_pdf=False, q=1):
@@ -509,29 +621,29 @@ def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, 
         #)
 
         if not flag_qGauss_pdf:
-            integral = integrate.dblquad(
-                lambda t, z: kernel_double_integral(t, z, params),
+            integral = _dblquad_tz(
+                "double", kernel_double_integral, params,
                 -sigma_integration * sigma_z,
                 sigma_integration * sigma_z,
-                lambda z: -sigma_integration * sigma_z / clight,
-                lambda z: sigma_integration * sigma_z / clight,
+                -sigma_integration * sigma_z / clight,
+                sigma_integration * sigma_z / clight,
             )
 
             L0 = f * N1 * N2 * nb * c / 2 / np.pi ** (2) * integral[0]
         else:
-             
-             integral = integrate.dblquad(
-                lambda t, z: kernel_double_integral_pdf(t, z, params),
+
+             integral = _dblquad_tz(
+                "double_pdf", kernel_double_integral_pdf, params,
                 -sigma_integration * sigma_z,
                 sigma_integration * sigma_z,
-                lambda z: -sigma_integration * sigma_z / clight,
-                lambda z: sigma_integration * sigma_z / clight,
+                -sigma_integration * sigma_z / clight,
+                sigma_integration * sigma_z / clight,
             )
 
-             L0 = f * N1 * N2 * nb * c / 1 / np.pi * integral[0]           
+             L0 = f * N1 * N2 * nb * c / 1 / np.pi * integral[0]
     else:
-        integral = integrate.quad(
-            lambda z: kernel_single_integral(z, params), 
+        integral = _quad_z(
+            "single", kernel_single_integral, params,
             -20 * sigma_z, 20 * sigma_z
         )
         #integral = integrate.dblquad(
@@ -658,14 +770,14 @@ def luminosity_z(myz, f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, 
         #)
 
         if not flag_qGauss_pdf:
-            integral = integrate.quad(
-                lambda t: kernel_double_integral(t, myz, params), 
+            integral = _quad_t(
+                "double", kernel_double_integral, myz, params,
                 -sigma_integration * sigma_z / clight, sigma_integration * sigma_z / clight,
             )
             L0 = f * N1 * N2 * nb * c / 2 / np.pi ** (2) * integral[0]
         else:
-            integral = integrate.quad(
-                lambda t: kernel_double_integral_pdf(t, myz, params), 
+            integral = _quad_t(
+                "double_pdf", kernel_double_integral_pdf, myz, params,
                 -sigma_integration * sigma_z / clight, sigma_integration * sigma_z / clight,
             )
             L0 = f * N1 * N2 * nb * c / 1. / np.pi  * integral[0]

@@ -15,6 +15,25 @@ To select a different folder:
 python3 example_hllhc.py config_2041.yaml --output-dir /path/to/results
 ```
 
+## Speed
+
+The luminosity integrals hand scipy compiled integrands (`scipy.LowLevelCallable`)
+instead of Python functions. The results are identical and a fill runs several
+times faster. Numba caches its compiled functions in `__pycache__/`, so only the
+first run after a change compiles them. To compare against the previous
+Python integrands, set `LUMI_COMPILED_INTEGRANDS=0`:
+
+```bash
+LUMI_COMPILED_INTEGRANDS=0 python3 example_hllhc.py config_2041.yaml
+```
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v              # quick checks, under a minute
+RUN_SLOW=1 python3 -m unittest discover -s tests -v   # also full fills, a few minutes
+```
+
 ## Peak luminosity scans
 
 `scan_peak_lumi.py` evaluates the luminosity integrator of `lumi_class.LumiModel`
