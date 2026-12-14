@@ -37,9 +37,12 @@ The code is in the `lumimodel` package:
 | Module | Content |
 |---|---|
 | `simulation.py` | `run_fill()`: the fill loop, one time step after the other |
+| `processes.py` | beam evolution in one step: IBS, SR, elastic scattering, coupling, blow-up, crab noise, burn-off |
+| `ip.py` | the IPs: IP1/5 pair with shared beta* and crossing, IP8; burn-off sums over the IPs |
 | `schedule.py` | cryo step, crab-cavity ramp, IBS lookup-table switch |
 | `initial.py` | starting beam data from the config (or measured data for a replay) |
-| `model.py` | `LumiModel`: beam and machine state, physics processes, levelling |
+| `species.py`, `machine.py`, `state.py` | particle species, ring constants, state of each beam |
+| `model.py` | `LumiModel`: the physics of each process, optics, levelling, results |
 | `luminosity/integrals.py` | luminosity integrals and luminous-region profiles |
 | `outputs.py`, `plotting.py` | `results.parquet`, plots, performance numbers |
 

@@ -15,6 +15,7 @@ import time
 
 import numpy as np
 
+from . import ip, processes
 from . import schedule as schedule_module
 from .initial import fit_emittance_growth_from_data, synthetic_beam_data
 from .model import LumiModel
@@ -51,10 +52,7 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
     model.initialize(beam_data, bbb_or_avg="avg")
     model.verbose = verbose
 
-    processes = process_settings(model.config)
-    include_coupling = processes["coupling"]
-    include_extraBU = processes["extra_blowup"]
-    include_CC_noise = processes["crab_cavity_noise"]
+    process_switches = process_settings(model.config)
 
     schedule_settings = schedule_module.settings(model.config)
     schedule = schedule_module.build(model, schedule_settings)
@@ -100,98 +98,16 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
             model.initialize_t0(bunch_family="coll")
             fit_emittance_growth_from_data(model, bunch_family="coll")
 
-        # --- beam evolution; the rates use the start-of-step emittances
-        ex0_B1_coupled = model.current_emitx_B1
-        ey0_B1_coupled = model.current_emity_B1
-        ex0_B2_coupled = model.current_emitx_B2
-        ey0_B2_coupled = model.current_emity_B2
-
-        ex0_B1_uncoupled = model.current_emitx_B1_uncoupled
-        ey0_B1_uncoupled = model.current_emity_B1_uncoupled
-        ex0_B2_uncoupled = model.current_emitx_B2_uncoupled
-        ey0_B2_uncoupled = model.current_emity_B2_uncoupled
-
-        if model.use_emittance_data_x:
-            model.use_data(bunch_family="coll", current_time_step=model.current_time, use_emittance_x=True,
-                           use_intensity=False, use_bl=True)
-            model.ex_extra = 0.0
-            model.ex_extra_B1 = 0.0
-            model.ex_extra_B2 = 0.0
-
-        if model.use_emittance_data_y:
-            model.use_data(bunch_family="coll", current_time_step=model.current_time, use_emittance_y=True,
-                           use_intensity=False, use_bl=True)
-            model.ey_extra = 0.0
-            model.ey_extra_B1 = 0.0
-            model.ey_extra_B2 = 0.0
-
-        model.IBS_model(emitx_B1_for_growth_rates=ex0_B1_coupled, emitx_B1_apply_IBS=ex0_B1_uncoupled,
-                        emity_B1_for_growth_rates=ey0_B1_coupled, emity_B1_apply_IBS=ey0_B1_uncoupled,
-                        emitx_B2_for_growth_rates=ex0_B2_coupled, emitx_B2_apply_IBS=ex0_B2_uncoupled,
-                        emity_B2_for_growth_rates=ey0_B2_coupled, emity_B2_apply_IBS=ey0_B2_uncoupled)
-
-        # vertical: SR only (the IBS result for ey is not used)
-        model.SR_model(emity_B1_apply_SR=ey0_B1_uncoupled, emity_B2_apply_SR=ey0_B2_uncoupled)
-
-        model.Elastic_scattering_model()
-
-        if include_coupling:
-            model.Coupling_model(emitx_B1=ex0_B1_uncoupled, emity_B1=ey0_B1_uncoupled,
-                                 emitx_B2=ex0_B2_uncoupled, emity_B2=ey0_B2_uncoupled)
-
-        if not model.use_emittance_data_x:
-            model.current_emitx_B1_uncoupled = model.current_emitx_B1_IBS + model.dexdt1 * model.dt_step
-            model.current_emitx_B2_uncoupled = model.current_emitx_B2_IBS + model.dexdt2 * model.dt_step
-
-            model.current_emitx_B1 = model.current_emitx_B1_uncoupled - model.dexy1 * model.Cfactor
-            model.current_emitx_B2 = model.current_emitx_B2_uncoupled - model.dexy2 * model.Cfactor
-
-        if not model.use_emittance_data_y:
-            model.current_emity_B1_uncoupled = model.current_emity_B1_IBS_SR + model.deydt1 * model.dt_step
-            model.current_emity_B2_uncoupled = model.current_emity_B2_IBS_SR + model.deydt2 * model.dt_step
-
-            model.current_emity_B1 = model.current_emity_B1_uncoupled + model.dexy1 * model.Cfactor
-            model.current_emity_B2 = model.current_emity_B2_uncoupled + model.dexy2 * model.Cfactor
-
-        model.current_bl_s_B1 = model.current_bl_s_B1_IBS
-        model.current_bl_s_B2 = model.current_bl_s_B2_IBS
-
-        if include_extraBU and (not model.use_emittance_data_x) and (not model.use_emittance_data_y):
-            model.ExtraBU_model()
-
-        if include_CC_noise and model.include_cc:
-            model.CCnoise_model()
-
-        model.Boff_losses_model()
+        # --- beam evolution (IBS, SR, elastic scattering, coupling, extra blow-up, crab noise, burn-off)
+        processes.evolve_beams(model, process_switches)
 
         # --- luminosity and levelling: the shared IP1/5 beta* and crossing, mapped to each IP's planes
-        if model.ATLAS_crossing == "V":
-            model.current_betax_ip1, model.current_betay_ip1 = sorted([model.current_betax, model.current_betay])
-            model.current_xing_ip1_y, model.current_xing_ip1_x = model.current_xing, 0.0
-        else:
-            model.current_betay_ip1, model.current_betax_ip1 = sorted([model.current_betax, model.current_betay])
-            model.current_xing_ip1_x, model.current_xing_ip1_y = model.current_xing, 0.0
-
-        if model.CMS_crossing == "H":
-            model.current_betax_ip5, model.current_betay_ip5 = sorted([model.current_betax, model.current_betay],
-                                                                      reverse=True)
-            model.current_xing_ip5_x, model.current_xing_ip5_y = model.current_xing, 0.0
-        else:
-            model.current_betay_ip5, model.current_betax_ip5 = sorted([model.current_betax, model.current_betay],
-                                                                      reverse=True)
-            model.current_xing_ip5_y, model.current_xing_ip5_x = model.current_xing, 0.0
+        ip.set_ip15_optics(model)
 
         model.current_lumi_ATLAS, model.current_lumi_CMS = model.compute_CMS_ATLAS_lumi()
 
         if model.include_lhcb:
-            model.current_lumi_LHCB = model.Lumi_integrals(model.number_of_bunches_coll_ip8,
-                                                           betax=model.current_betax_ip8,
-                                                           betay=model.current_betay_ip8,
-                                                           x=model.current_on_sep8_x,
-                                                           px=model.current_xing_ip8_x / 2.,
-                                                           y=model.current_on_sep8_y,
-                                                           py=model.current_xing_ip8_y / 2.,
-                                                           verbose=False)
+            model.current_lumi_LHCB = ip.ip8_luminosity(model)
 
         if model.level_on_ATLAS_or_CMS == 'avg':
             current_lumi = 0.5 * (np.mean(model.current_lumi_ATLAS) + np.mean(model.current_lumi_CMS))
@@ -225,13 +141,7 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
         model.current_pu_CMS = model.cmp_pileup(model.current_lumi_CMS)
 
         if model.include_lhcb:
-            model.current_lumi_LHCB = model.Lumi_integrals(model.number_of_bunches_coll_ip8,
-                                                           betax=model.current_betax_ip8,
-                                                           betay=model.current_betay_ip8,
-                                                           x=model.current_on_sep8_x,
-                                                           px=model.current_xing_ip8_x/2.,
-                                                           y=model.current_on_sep8_y,
-                                                           py=model.current_xing_ip8_y/2., verbose=False)
+            model.current_lumi_LHCB = ip.ip8_luminosity(model)
             model.current_pu_LHCB = model.cmp_pileup(model.current_lumi_LHCB, how="ip8")
 
         # --- schedule: IBS lookup table for the smaller beta*

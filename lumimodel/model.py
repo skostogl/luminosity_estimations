@@ -17,6 +17,7 @@ import matplotlib.dates as mdates
 from scipy.constants import c as clight
 from scipy.optimize import least_squares
 from .luminosity import integrals as lumi_integrals
+from . import ip as ip_module
 from . import machine as machine_module
 from . import species as species_module
 from .state import BeamState, add_legacy_properties
@@ -1618,7 +1619,9 @@ class LumiModel:
 
     def Boff_losses_model(self, verbose=False):
             
-            lumi_nolhcb = self.current_lumi_ATLAS/self.number_of_bunches_coll_ip15 + self.current_lumi_CMS/self.number_of_bunches_coll_ip15
+            # luminosity per colliding bunch, summed over the IPs (averaged burn-off: every bunch colliding in IP1/5
+            # also gets the IP8 luminosity per bunch colliding in IP8)
+            lumi_nolhcb = ip_module.burn_off_luminosity(self, [ip_module.IP1, ip_module.IP5])
 
             tauBOff_s1_nolhcb = self.current_inten_B1/(self.sigmaBOff_losses * lumi_nolhcb )
             tauBOff_s2_nolhcb = self.current_inten_B2/(self.sigmaBOff_losses * lumi_nolhcb)
@@ -1626,7 +1629,7 @@ class LumiModel:
             if self.include_lhcb:
                 if self.verbose or verbose:
                     print("LHCB included")
-                lumi_withlhcb = self.current_lumi_ATLAS/self.number_of_bunches_coll_ip15 + self.current_lumi_CMS/self.number_of_bunches_coll_ip15 + self.current_lumi_LHCB/self.number_of_bunches_coll_ip8
+                lumi_withlhcb = ip_module.burn_off_luminosity(self, ip_module.in_collision(self))
                 tauBOff_s1_withlhcb = self.current_inten_B1/(self.sigmaBOff_losses * lumi_withlhcb )
                 tauBOff_s2_withlhcb = self.current_inten_B2/(self.sigmaBOff_losses * lumi_withlhcb)
                 tauBOff_s1 = tauBOff_s1_withlhcb
