@@ -5,9 +5,7 @@ Run from the repository root:
 The full-fill comparison is slow (a few minutes) and only runs with RUN_SLOW=1.
 """
 import os
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +15,7 @@ from scipy.constants import c as clight
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "tests"))
 import lumi_integrals  # noqa: E402
 
 ENERGY = 7e12  # total energy [eV]
@@ -133,36 +132,19 @@ class CompiledIntegrandsTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("RUN_SLOW") == "1", "slow: set RUN_SLOW=1")
 class FullFillTest(unittest.TestCase):
-    """A short fill with example_hllhc.py, run with and without the compiled integrands: results.parquet must be
-    identical, column by column."""
+    """Short fills run with and without the compiled integrands: results.parquet must be identical."""
 
-    CONFIGS = ["config_2041.yaml", "config_2030.yaml", "config_2041_nocc.yaml"]
-    STEPS = 20
-
-    def run_fill(self, config, out_dir, compiled):
-        env = dict(os.environ, LUMI_COMPILED_INTEGRANDS="1" if compiled else "0", MPLBACKEND="Agg")
-        subprocess.run([sys.executable, "example_hllhc.py", str(config), "--output-dir", str(out_dir)],
-                       cwd=REPO, env=env, check=True, stdout=subprocess.DEVNULL)
-        import pandas as pd
-        return pd.read_parquet(out_dir / "results.parquet")
+    CONFIGS = ["config_2041", "config_2030", "config_2041_nocc", "config_2041_flat"]
 
     def test_results_identical(self):
+        from fill_runner import GOLDEN_CASES, GOLDEN_STEPS, comparable, differing_columns, run_fill
         import pandas as pd
         for name in self.CONFIGS:
-            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
-                tmp = Path(tmp)
-                text = (REPO / name).read_text()
-                lines = [f"  time_periods: {self.STEPS}" if line.strip().startswith("time_periods:") else line
-                         for line in text.splitlines()]
-                config = tmp / name
-                config.write_text("\n".join(lines) + "\n")
-                legacy = self.run_fill(config, tmp / "legacy", compiled=False)
-                fast = self.run_fill(config, tmp / "compiled", compiled=True)
-                # "time" is the wall-clock time at which example_hllhc.py started, so it always differs
-                legacy, fast = legacy.drop(columns="time"), fast.drop(columns="time")
-                different = [col for col in legacy.columns if not legacy[col].equals(fast[col])]
-                self.assertEqual(different, [], "columns that differ")
-                pd.testing.assert_frame_equal(fast, legacy, check_exact=True)
+            with self.subTest(name):
+                legacy = run_fill(GOLDEN_CASES[name], GOLDEN_STEPS, env={"LUMI_COMPILED_INTEGRANDS": "0"})
+                fast = run_fill(GOLDEN_CASES[name], GOLDEN_STEPS, env={"LUMI_COMPILED_INTEGRANDS": "1"})
+                self.assertEqual(differing_columns(fast, legacy), [], "columns that differ")
+                pd.testing.assert_frame_equal(comparable(fast), comparable(legacy), check_exact=True)
 
 
 if __name__ == "__main__":

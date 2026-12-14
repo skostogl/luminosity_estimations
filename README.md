@@ -39,9 +39,16 @@ LUMI_COMPILED_INTEGRANDS=0 python3 example_hllhc.py config_2041.yaml
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v              # quick checks, under a minute
-RUN_SLOW=1 python3 -m unittest discover -s tests -v   # also full fills, a few minutes
+python3 -m unittest discover -s tests -v              # quick checks, a few seconds
+RUN_SLOW=1 python3 -m unittest discover -s tests -v   # also whole fills, ~10 minutes
 ```
+
+The slow tests run 20 steps of `config_2041`, `config_2030`, `config_2041_nocc`
+and a flat-optics variant, and require `results.parquet` to match
+`tests/golden/` exactly (except the wall-clock `time`). They also run 2 steps of
+every config in the repository. A change that is meant to change the results
+regenerates the golden files with `python3 tests/make_golden.py` and records in
+its commit message what moved and by how much.
 
 ## Peak luminosity scans
 
