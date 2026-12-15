@@ -1,0 +1,11 @@
+lumi_config: ../config_2032.yaml
+filling_scheme: LHC-RFOP-tools/full_detuning_injection/example_schemes/25ns_2760b_2748_2492_2574_288bpi_13inj_4x72b.json
+bunches: full
+n_steps: 120
+output_dir: outputs/2032_bbb_both_crab_nodelay_intensity_spread
+delay_model: none
+cc_b1_fraction: 1.0
+cc_b2_fraction: 1.0
+initial_intensity_spread_rms: 0.03
+intensity_spread_seed: 12345
+stop_after_initialization: false
