@@ -1,6 +1,8 @@
 #%%
 # https://lhcmaskdoc.web.cern.ch/ipynbs/luminosity_formula/luminosity_formula/
 # a modified version of G. Sterbini lumi model in https://gitlab.cern.ch/sterbini/lhcmaskdoc/-/blob/master/docs/ipynbs/luminosity_formula/luminosity_formula.ipynb
+import functools
+import inspect
 import os
 import warnings
 import numpy as np
@@ -512,6 +514,53 @@ def _quad_z(name, kernel, params, z_min, z_max):
     return integrate.quad(lambda z: kernel(z, params), z_min, z_max)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Per-bunch inputs: luminosity(), luminosity_z() and luminosity_u() integrate one bunch pair at a time. If any input is
+# an array with more than one entry (one value per bunch pair), the function runs once per pair, with that pair's
+# values as 1-element arrays (exactly as a call for a single, averaged bunch), and returns one value per pair.
+# Inputs with a single value are shared by all pairs.
+
+_NOT_PER_BUNCH = {"myz", "myu", "direction", "verbose", "sigma_integration", "flag_qGauss_pdf"}
+
+
+def number_of_pairs(arguments):
+    """The number of bunch pairs in the arguments (a dict): the common length of the inputs with more than one
+    entry, or None if there are none."""
+    lengths = {name: np.size(value) for name, value in arguments.items()
+               if name not in _NOT_PER_BUNCH and isinstance(value, np.ndarray) and np.size(value) > 1}
+    if not lengths:
+        return None
+    if len(set(lengths.values())) > 1:
+        raise ValueError(f"Per-bunch inputs of different lengths: {lengths}")
+    for name in lengths:
+        if np.ndim(arguments[name]) != 1:
+            raise ValueError(f"Per-bunch input {name} must be one-dimensional, got shape {np.shape(arguments[name])}")
+    return next(iter(lengths.values()))
+
+
+def per_bunch(func):
+    signature = inspect.signature(func)
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        arguments = signature.bind(*args, **kwargs).arguments
+        n = number_of_pairs(arguments)
+        if n is None:
+            return func(*args, **kwargs)
+        varying = [name for name, value in arguments.items()
+                   if name not in _NOT_PER_BUNCH and isinstance(value, np.ndarray) and np.size(value) > 1]
+        values = []
+        for i in range(n):
+            pair = dict(arguments)
+            for name in varying:
+                pair[name] = arguments[name][i:i + 1]
+            values.append(np.atleast_1d(func(**pair)))
+        return np.concatenate(values)
+
+    return wrapper
+
+
+@per_bunch
 def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, y_2=0, px_1=142.5e-6, px_2=-142.5e-6, py_1=0, py_2=0, energy_tot1=7e12, energy_tot2=7e12, deltap_p0_1=0, deltap_p0_2=0, epsilon_x1=3.75e-6, epsilon_x2=3.75e-6, epsilon_y1=3.75e-6, epsilon_y2=3.75e-6, sigma_z1=7.55e-2, sigma_z2=7.55e-2, beta_x1=0.55, beta_x2=0.55, beta_y1=0.55, beta_y2=0.55, alpha_x1=0, alpha_x2=0, alpha_y1=0, alpha_y2=0, dx_1=0, dx_2=0, dy_1=0, dy_2=0, dpx_1=0, dpx_2=0, dpy_1=0, dpy_2=0, CC_V_x_1=0, CC_f_x_1=0, CC_phase_x_1=0, CC_V_x_2=0, CC_f_x_2=0, CC_phase_x_2=0, CC_V_y_1=0, CC_f_y_1=0, CC_phase_y_1=0, CC_V_y_2=0, CC_f_y_2=0, CC_phase_y_2=0, R12_1=0, R22_1=0, R34_1=0, R44_1=0, R12_2=0, R22_2=0, R34_2=0, R44_2=0, verbose=False, sigma_integration=3, flag_qGauss_pdf=False, q=1):
     #print("geeeere",flag_qGauss_pdf)
     particle_1 = Particle(energy=energy_tot1)
@@ -664,6 +713,7 @@ def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, 
 
 
 
+@per_bunch
 def luminosity_z(myz, f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, y_2=0, px_1=142.5e-6, px_2=-142.5e-6, py_1=0, py_2=0, energy_tot1=7e12, energy_tot2=7e12, deltap_p0_1=0, deltap_p0_2=0, epsilon_x1=3.75e-6, epsilon_x2=3.75e-6, epsilon_y1=3.75e-6, epsilon_y2=3.75e-6, sigma_z1=7.55e-2, sigma_z2=7.55e-2, beta_x1=0.55, beta_x2=0.55, beta_y1=0.55, beta_y2=0.55, alpha_x1=0, alpha_x2=0, alpha_y1=0, alpha_y2=0, dx_1=0, dx_2=0, dy_1=0, dy_2=0, dpx_1=0, dpx_2=0, dpy_1=0, dpy_2=0, CC_V_x_1=0, CC_f_x_1=0, CC_phase_x_1=0, CC_V_x_2=0, CC_f_x_2=0, CC_phase_x_2=0, CC_V_y_1=0, CC_f_y_1=0, CC_phase_y_1=0, CC_V_y_2=0, CC_f_y_2=0, CC_phase_y_2=0, R12_1=0, R22_1=0, R34_1=0, R44_1=0, R12_2=0, R22_2=0, R34_2=0, R44_2=0, verbose=False, sigma_integration=3, flag_qGauss_pdf=False, q=1):
 
     particle_1 = Particle(energy=energy_tot1)
@@ -1008,6 +1058,7 @@ def _transverse_density_numeric(t, z, myu, direction, params, flag_qGauss_pdf=Fa
     return u_factor * v_factor * z_t_factor
 
 
+@per_bunch
 def luminosity_u(myu, direction="x",
           f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11,
            x_1=0, x_2=0, y_1=0, y_2=0,

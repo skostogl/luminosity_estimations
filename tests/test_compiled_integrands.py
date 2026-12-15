@@ -111,23 +111,16 @@ class CompiledIntegrandsTest(unittest.TestCase):
                     self.assertTrue(all(used) and used, "compiled path not taken")
                     self.assertEqual(fast, legacy)
 
-    def test_per_bunch_arrays_keep_todays_behaviour(self):
-        # multi-element (per-bunch) inputs are not passed to the compiled path; they behave exactly as before,
-        # including today's TypeError in the crab-cavity integral (known bug, fixed separately)
+    def test_per_bunch_arrays_identical(self):
+        # per-bunch inputs run one pair at a time, each through the compiled path
         kwargs = hllhc_kwargs()
-        emit = np.full(3, 2.5e-6)
+        emit = np.array([2.3e-6, 2.5e-6, 2.7e-6])
         kwargs.update(epsilon_x1=emit, epsilon_x2=emit, epsilon_y1=emit, epsilon_y2=emit)
-        outcomes = []
-        for compiled in (False, True):
-            try:
-                value, used = run(lumi_integrals.luminosity, compiled=compiled, **kwargs)
-                outcomes.append(("value", value))
-            except Exception as error:
-                outcomes.append(("error", type(error)))
-                used = [False]
-            if compiled:
-                self.assertFalse(any(used), "per-bunch arrays must not take the compiled path")
-        self.assertEqual(outcomes[0], outcomes[1])
+        legacy, _ = run(lumi_integrals.luminosity, compiled=False, **kwargs)
+        fast, used = run(lumi_integrals.luminosity, compiled=True, **kwargs)
+        self.assertEqual(len(used), 3)
+        self.assertTrue(all(used), "compiled path not taken")
+        np.testing.assert_array_equal(fast, legacy)
 
 
 @unittest.skipUnless(os.environ.get("RUN_SLOW") == "1", "slow: set RUN_SLOW=1")
