@@ -175,3 +175,43 @@ class PerBunchFillTest(unittest.TestCase):
     def test_no_pairs_in_ip8_is_an_error(self):
         with self.assertRaises(ValueError):
             self.fill("no_ip8", [0, 1], [0, 1])
+
+
+class PerBunchOutputsTest(unittest.TestCase):
+
+    def test_averaged_view_and_bunch_table(self):
+        import pandas as pd
+        from lumimodel import bunches
+        from lumimodel.filling import CollisionMatrix
+        collisions = CollisionMatrix([0, 894, 1788], [0, 894])
+        results = pd.DataFrame({"inten_B1": [np.array([1.0, 2.0, 6.0])], "inten_B2": [np.array([3.0, 5.0])],
+                                "lumi_ATLAS": [np.array([2.0, 4.0])], "betax": [0.5]})
+        mean = bunches.averaged(results)
+        np.testing.assert_array_equal(mean["inten_B1"].iloc[0], [3.0])
+        np.testing.assert_array_equal(mean["lumi_ATLAS"].iloc[0], [3.0])
+        self.assertEqual(mean["betax"].iloc[0], 0.5)
+        table = bunches.bunch_table(collisions)
+        self.assertEqual(list(table.slot), [0, 894, 1788, 0, 894])
+        self.assertEqual(list(table.pair_ip15), [0, 1, -1, 0, 1])
+        self.assertEqual(list(table.pair_ip8), [-1, 0, 1, 0, 1])
+
+    def test_outputs_of_a_per_bunch_fill(self):
+        import matplotlib
+        matplotlib.use("Agg")
+        import pandas as pd
+        from lumimodel import run_fill
+        from lumimodel.outputs import save_outputs
+        with tempfile.TemporaryDirectory() as tmp:
+            model, results = run_fill(fill_config(tmp, "out", [0, 894, 1788], [0, 894], steps=2))
+            save_outputs(model, results, Path(tmp) / "out")
+            out = Path(tmp) / "out"
+            for name in ("results.parquet", "results_per_bunch.parquet", "bunches.parquet", "per_bunch.png",
+                         "1.png", "2.png", "3.png", "4.png", "5.png"):
+                self.assertTrue((out / name).is_file(), name)
+            per_bunch = pd.read_parquet(out / "results_per_bunch.parquet")
+            mean = pd.read_parquet(out / "results.parquet")
+            self.assertEqual(np.size(per_bunch["inten_B1"].iloc[-1]), 3)
+            self.assertEqual(np.size(mean["inten_B1"].iloc[-1]), 1)
+            np.testing.assert_allclose(mean["lumi_ATLAS"].iloc[-1], np.mean(per_bunch["lumi_ATLAS"].iloc[-1]))
+            self.assertIn("lumi_ATLAS", mean)
+            self.assertTrue(set(per_bunch.columns) < set(mean.columns), "luminous-region columns added")

@@ -83,6 +83,41 @@ For a species other than protons, `machine.U0_GeV` and the damping times
 for protons. The luminosity integrals still use the proton mass, so ion
 luminosities are not trustworthy yet.
 
+## Per-bunch mode
+
+By default the model follows one averaged bunch. With
+
+```yaml
+filling_scheme:
+  bunch_by_bunch: true
+  idx_b1: [0, 894, 1788]      # filled slots of each beam (0..3563)
+  idx_b2: [0, 894, 1788]
+```
+
+it follows every filled bunch of each beam. The head-on pairs in each IP come
+from the filled slots (`lumimodel/filling.py`, same slot conventions as
+`fillingpatterns`: IP8 pairs B1 slot i with B2 slot i - 894). The luminosity
+is computed per colliding pair, and each bunch loses intensity (burn-off) and
+gains emittance (elastic scattering) from its own collisions only. In the
+averaged mode every bunch gets the averaged IP8 burn-off.
+
+Each pair's luminosity is scaled to the whole machine with
+`number_of_bunches_coll_ip15` / `_ip8`, as in the averaged mode, so the IP
+luminosity, and the levelling, use the mean over the pairs. A few bunches can
+therefore stand for a full machine. To simulate the full filling scheme, list
+every filled slot and set the bunch counts to match. With identical bunches
+that all collide in the same IPs, the per-bunch mode gives the averaged-mode
+results (checked by the tests).
+
+The cost grows with the number of pairs: every luminosity evaluation runs one
+integral per pair (about 2 ms each).
+
+Outputs: `results.parquet` and the plots 1-5 use the mean over the bunches
+(pairs), in the averaged-mode layout; `results_per_bunch.parquet` has one value
+per bunch (beam columns, ordered by slot) or per pair (IP columns, ordered by
+B1 slot); `bunches.parquet` gives each bunch's slot and pair positions;
+`per_bunch.png` shows intensity, emittance and luminosity per bunch.
+
 ## Speed
 
 The luminosity integrals hand scipy compiled integrands (`scipy.LowLevelCallable`)
@@ -98,7 +133,7 @@ LUMI_COMPILED_INTEGRANDS=0 python3 example_hllhc.py config_2041.yaml
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v              # quick checks, a few seconds
+python3 -m unittest discover -s tests -v              # quick checks, about a minute
 RUN_SLOW=1 python3 -m unittest discover -s tests -v   # also whole fills, ~10 minutes
 ```
 

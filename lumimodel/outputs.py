@@ -1,9 +1,10 @@
-"""Writes the results of a fill: results.parquet and the plots 1-5.png (as example_hllhc.py always did)."""
+"""Writes the results of a fill: results.parquet and the plots 1-5.png (as example_hllhc.py always did).
+A per-bunch fill also writes results_per_bunch.parquet, bunches.parquet and per_bunch.png (see bunches.py)."""
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from . import plotting
+from . import bunches, plotting
 
 PLOT_STYLE = {'xtick.labelsize': 22,
               'ytick.labelsize': 22,
@@ -25,6 +26,17 @@ def save_outputs(model, results, output_dir):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update(PLOT_STYLE)
+
+    if getattr(model, "collisions", None) is not None:
+        # per-bunch fill: the per-bunch values in their own files; results.parquet and the plots below use the
+        # mean over the bunches (pairs), in the layout of the averaged mode
+        bunches.check_shapes(results, model.collisions)
+        results.to_parquet(output_dir / "results_per_bunch.parquet")
+        bunches.bunch_table(model.collisions).to_parquet(output_dir / "bunches.parquet")
+        fig, ax = bunches.plot(results, model.collisions, include_lhcb=model.include_lhcb)
+        fig.savefig(output_dir / "per_bunch.png")
+        plt.close(fig)
+        results = bunches.averaged(results)
 
     results.to_parquet(output_dir / "results.parquet")
 
