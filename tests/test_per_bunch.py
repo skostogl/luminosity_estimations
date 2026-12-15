@@ -79,3 +79,99 @@ class PerBunchLuminosityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- per-bunch fills ------------------------------------------------------------------------------------------------
+
+import re  # noqa: E402
+import tempfile  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def fill_config(directory, name, b1_slots, b2_slots, per_bunch=True, lhcb=True, steps=3, simple=False):
+    """config_2041 with the given filled slots, short."""
+    text = (REPO / "config_2041.yaml").read_text()
+    if per_bunch:
+        text = text.replace("  compute_filling_scheme: false\n", "  compute_filling_scheme: false\n  bunch_by_bunch: true\n")
+    text = re.sub(r"idx_b1: # filled slots\n  - 0\n", "idx_b1:\n" + "".join(f"  - {s}\n" for s in b1_slots), text)
+    text = re.sub(r"idx_b2:\n  - 0\n", "idx_b2:\n" + "".join(f"  - {s}\n" for s in b2_slots), text)
+    text = re.sub(r"time_periods:.*\n", f"time_periods: {steps}\n", text)
+    if not lhcb:
+        text = re.sub(r"include_lhcb: *true", "include_lhcb: false", text)
+    if simple:
+        text = text.replace("flag_lumi_simple: false", "flag_lumi_simple: true")
+    path = Path(directory) / f"{name}.yaml"
+    path.write_text(text)
+    return path
+
+
+def last(results, column):
+    return np.asarray(results[column].iloc[-1], dtype=float)
+
+
+class PerBunchFillTest(unittest.TestCase):
+    """Short per-bunch fills of config_2041 (a few seconds each)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from lumimodel import run_fill
+        cls.run_fill = staticmethod(run_fill)
+        cls.tmp = tempfile.TemporaryDirectory()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def fill(self, *args, **kwargs):
+        return self.run_fill(fill_config(self.tmp.name, *args, **kwargs))
+
+    def test_identical_bunches_reproduce_the_averaged_mode(self):
+        # 3 identical bunches colliding only in IP1/5: every bunch evolves as the averaged bunch
+        _, averaged = self.fill("avg", [0], [0], per_bunch=False, lhcb=False)
+        model, bunches = self.fill("bbb", [0, 1, 2], [0, 1, 2], lhcb=False)
+        self.assertEqual(len(model.collisions.pairs("ip15")), 3)
+        compared = 0
+        for column in averaged.columns.drop("time"):
+            for a, b in zip(averaged[column], bunches[column]):
+                a, b = np.ravel(np.asarray(a, float)), np.ravel(np.asarray(b, float))
+                if a.size == 0:
+                    continue
+                np.testing.assert_allclose(b, np.full(b.shape, a[0]) if a.size == 1 else a, rtol=1e-10,
+                                           atol=1e-30, err_msg=column)
+                compared += 1
+        self.assertGreater(compared, 40 * 3)
+
+    def test_ip8_burn_off_only_for_bunches_colliding_in_ip8(self):
+        # slots 0, 894, 1788 in both beams: in IP8, B1 894 meets B2 0 and B1 1788 meets B2 894;
+        # B1 slot 0 and B2 slot 1788 collide only in IP1/5
+        model, results = self.fill("ip8", [0, 894, 1788], [0, 894, 1788])
+        np.testing.assert_array_equal(model.collisions.collides("ip8", 1), [False, True, True])
+        np.testing.assert_array_equal(model.collisions.collides("ip8", 2), [True, True, False])
+        self.assertEqual(last(results, "lumi_LHCB").shape, (2,))
+        self.assertEqual(last(results, "lumi_ATLAS").shape, (3,))
+        for beam, alone in ((1, 0), (2, 2)):
+            intensity = last(results, f"inten_B{beam}")
+            others = np.delete(intensity, alone)
+            self.assertTrue(np.all(intensity[alone] > others), f"B{beam}: {intensity}")
+            # the two bunches colliding in IP8 lose (almost) the same
+            self.assertLess(abs(others[0] - others[1]), 0.01 * (intensity[alone] - others.max()))
+        # IP8 is levelled on the mean over its pairs
+        self.assertAlmostEqual(np.mean(last(results, "lumi_LHCB")) / model.level_lumi_ip8, 1.0, delta=0.02)
+
+    def test_beams_with_different_bunches(self):
+        # B1 slot 1788 has no partner in IP1/5 (B2 slot 1788 is empty) but meets B2 slot 894 in IP8
+        for simple in (False, True):
+            with self.subTest(flag_lumi_simple=simple):
+                model, results = self.fill(f"asym_{simple}", [0, 894, 1788], [0, 894], simple=simple)
+                self.assertEqual(last(results, "lumi_ATLAS").shape, (2,))
+                self.assertEqual(last(results, "inten_B1").shape, (3,))
+                self.assertEqual(last(results, "inten_B2").shape, (2,))
+                intensity, emittance = last(results, "inten_B1"), last(results, "emitx_B1")
+                # IP8 only: least burn-off, and no elastic scattering from IP1/5
+                self.assertTrue(np.all(intensity[2] > intensity[:2]))
+                self.assertTrue(np.all(emittance[2] < emittance[:2]))
+
+    def test_no_pairs_in_ip8_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.fill("no_ip8", [0, 1], [0, 1])

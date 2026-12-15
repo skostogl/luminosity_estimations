@@ -6,6 +6,8 @@ included if include_lhcb. Burn-off sums the luminosity per colliding bunch over 
 """
 from dataclasses import dataclass
 
+import numpy as np
+
 
 @dataclass(frozen=True)
 class IP:
@@ -38,6 +40,17 @@ def burn_off_luminosity(model, ips):
     return total
 
 
+def burn_off_luminosity_per_bunch(model, ips, beam):
+    """Per-bunch mode: for each bunch of beam (1 or 2), the luminosity of its own collisions, summed over the ips
+    where it collides. The IP luminosity per pair is the machine-equivalent value (per pair, times the number of
+    colliding bunches) divided by the number of colliding bunches, as in burn_off_luminosity."""
+    total = 0.0
+    for ip in ips:
+        per_pair = np.asarray(getattr(model, ip.luminosity))/getattr(model, ip.colliding_bunches)
+        total = total + model.collisions.to_beam(ip.name, beam, per_pair)
+    return total
+
+
 def set_ip15_optics(model):
     """The shared IP1/5 beta* and crossing angle, mapped to each IP's planes (ATLAS_crossing, CMS_crossing):
     the smaller beta* in the crossing plane of IP1, the larger one in the crossing plane of IP5."""
@@ -65,4 +78,4 @@ def ip8_luminosity(model):
                                 x=model.current_on_sep8_x,
                                 px=model.current_xing_ip8_x/2.,
                                 y=model.current_on_sep8_y,
-                                py=model.current_xing_ip8_y/2., verbose=False)
+                                py=model.current_xing_ip8_y/2., verbose=False, ip="ip8")

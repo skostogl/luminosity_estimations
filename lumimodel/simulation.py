@@ -35,6 +35,12 @@ def process_settings(config):
     return {**PROCESS_DEFAULTS, **given}
 
 
+def bunch_by_bunch(config):
+    """filling_scheme.bunch_by_bunch (default false): follow every filled bunch (filling_scheme.idx_b1/idx_b2, or
+    the measured intensities) instead of one averaged bunch."""
+    return bool(((config or {}).get("filling_scheme") or {}).get("bunch_by_bunch", False))
+
+
 def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
     """Simulate one fill.
 
@@ -47,9 +53,10 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
     Returns (model, results): the LumiModel after the fill, and the results table (LumiModel.dump_to_df).
     """
     model = LumiModel(config_path=str(config_path))
+    per_bunch = bunch_by_bunch(model.config)
     if beam_data is None:
-        beam_data = synthetic_beam_data(model, start_time)
-    model.initialize(beam_data, bbb_or_avg="avg")
+        beam_data = synthetic_beam_data(model, start_time, per_bunch=per_bunch)
+    model.initialize(beam_data, bbb_or_avg="bbb" if per_bunch else "avg")
     model.verbose = verbose
 
     process_switches = process_settings(model.config)
@@ -131,8 +138,8 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
                 model.level_ip15_lumi_separation(experiment="ATLAS")
 
         if model.include_lhcb:
-            if (model.current_lumi_LHCB > model.level_lumi_ip8) or (
-                    model.current_lumi_LHCB < model.level_lumi_ip8
+            if (np.mean(model.current_lumi_LHCB) > model.level_lumi_ip8) or (
+                    np.mean(model.current_lumi_LHCB) < model.level_lumi_ip8
                     - model.lumi_tol_percentage_ip8 / 100.0 * model.level_lumi_ip8):
                 model.level_ip8_by_orthogonal_separation()
 

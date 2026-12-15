@@ -18,6 +18,7 @@ from scipy.constants import c as clight
 from scipy.optimize import least_squares
 from .luminosity import integrals as lumi_integrals
 from . import ip as ip_module
+from .filling import CollisionMatrix
 from . import machine as machine_module
 from . import species as species_module
 from .state import BeamState, add_legacy_properties
@@ -518,6 +519,15 @@ class LumiModel:
             if self.include_lhcb:
                 self.level_by_pu(how="ip8")
 
+        # bunches followed: averaged mode, those colliding in IP1/5 (averaged below); per-bunch mode, every filled
+        # bunch of each beam, with the colliding pairs in each IP from the collision matrix of the filled slots
+        self.collisions = None
+        idx_b1_tracked, idx_b2_tracked = self.idx_b1_coll_ip15, self.idx_b2_coll_ip15
+        if bbb_or_avg != "avg":
+            self.collisions = CollisionMatrix(self.idx_b1, self.idx_b2)
+            idx_b1_tracked, idx_b2_tracked = self.collisions.b1_slots, self.collisions.b2_slots
+            self.report_per_bunch_setup()
+
         myvars = ['LHC.BSRT.5R4.B1:BUNCH_EMITTANCE_V', 
                 'LHC.BSRT.5R4.B1:BUNCH_EMITTANCE_H',
                 'LHC.BQM.B1:BUNCH_LENGTH_MEAN',
@@ -530,10 +540,10 @@ class LumiModel:
         df_init_old = df_init.copy()
 
         for myvar in ['ev_interp_coll', 'eh_interp_coll', 'bl_interp_m_coll', 'b_inten_interp_coll']:
-            df_init[myvar] = df_init_old[myvar].apply(lambda x:x[self.idx_b1_coll_ip15])
+            df_init[myvar] = df_init_old[myvar].apply(lambda x:x[idx_b1_tracked])
 
         # to fixxxxx
-        if self.number_of_bunches_noncoll_ip15_b1>0:
+        if self.number_of_bunches_noncoll_ip15_b1>0 and self.collisions is None:
             for newvar, myvar in zip(['ev_interp_noncoll', 'eh_interp_noncoll', 'bl_interp_m_noncoll', 'b_inten_interp_noncoll'],
                                     ['ev_interp_coll', 'eh_interp_coll', 'bl_interp_m_coll', 'b_inten_interp_coll']):
                 df_init[newvar] = df_init_old[myvar].apply(lambda x:x[self.idx_b1_noncoll_ip15])
@@ -564,10 +574,10 @@ class LumiModel:
 
 
         for myvar in ['ev_interp_coll', 'eh_interp_coll', 'bl_interp_m_coll', 'b_inten_interp_coll']:
-            df_init[myvar] = df_init_old[myvar].apply(lambda x:x[self.idx_b2_coll_ip15])
+            df_init[myvar] = df_init_old[myvar].apply(lambda x:x[idx_b2_tracked])
 
         # to fixxxxx
-        if self.number_of_bunches_noncoll_ip15_b2>0:
+        if self.number_of_bunches_noncoll_ip15_b2>0 and self.collisions is None:
             for newvar, myvar in zip(['ev_interp_noncoll', 'eh_interp_noncoll', 'bl_interp_m_noncoll', 'b_inten_interp_noncoll'],
                                     ['ev_interp_coll', 'eh_interp_coll', 'bl_interp_m_coll', 'b_inten_interp_coll']):
                 df_init[newvar] = df_init_old[myvar].apply(lambda x:x[self.idx_b2_noncoll_ip15])
@@ -628,6 +638,37 @@ class LumiModel:
         self.initialize_results()
 
     
+    def report_per_bunch_setup(self):
+        """Per-bunch mode: the collisions of the followed bunches, and the bunch counts used to scale the luminosity
+        per pair to the whole machine (as in the averaged mode)."""
+        summary = self.collisions.summary()
+        print(f"Per-bunch mode: {summary['bunches_b1']} bunches in B1, {summary['bunches_b2']} in B2; "
+              f"colliding pairs: {summary['collisions_ip1']} in IP1/5, {summary['collisions_ip8']} in IP8, "
+              f"{summary['collisions_ip2']} in IP2 (not simulated)")
+        scaling = [("IP1/5", summary["collisions_ip1"], self.number_of_bunches_coll_ip15)]
+        if self.include_lhcb:
+            scaling.append(("IP8", summary["collisions_ip8"], self.number_of_bunches_coll_ip8))
+        for name, pairs, scale in scaling:
+            if pairs != scale:
+                print(f"  {name}: luminosity per pair scaled to {scale} colliding bunches "
+                      f"({pairs} pairs followed); the IP luminosity is the mean over the pairs")
+        if summary["collisions_ip1"] == 0:
+            raise ValueError("Per-bunch mode: no bunch pair collides in IP1/5")
+        if self.include_lhcb and summary["collisions_ip8"] == 0:
+            raise ValueError("Per-bunch mode: no bunch pair collides in IP8 (set include_lhcb: false or fill the "
+                             "slots 894 apart)")
+
+    def for_pairs(self, value, beam, ip):
+        """Per-bunch mode: the values of beam's bunches (one per bunch) for the pairs colliding in ip ('ip15' or
+        'ip8'); values that are not per bunch (and everything in the averaged mode) are returned unchanged."""
+        if self.collisions is None:
+            return value
+        slots = self.collisions.b1_slots if beam == 1 else self.collisions.b2_slots
+        if np.ndim(value) != 1 or len(value) != len(slots):
+            return value
+        pairs = self.collisions.pairs(ip)
+        return np.asarray(value)[pairs.b1 if beam == 1 else pairs.b2]
+
     def initialize_results(self):
         #self.results_beta = np.empty(self.steps)
         self.results_betax = np.empty(self.steps)
@@ -865,7 +906,7 @@ class LumiModel:
             if self.include_lhcb:
                 self.current_lumi_LHCB  = self.Lumi_integrals(self.number_of_bunches_coll_ip8, 
                                            betax = self.current_betax_ip8, betay= self.current_betay_ip8, 
-                                           x=self.current_on_sep8_x, px=self.current_xing_ip8_x/2., y=self.current_on_sep8_y, py=self.current_xing_ip8_y/2., verbose=False)
+                                           x=self.current_on_sep8_x, px=self.current_xing_ip8_x/2., y=self.current_on_sep8_y, py=self.current_xing_ip8_y/2., verbose=False, ip="ip8")
 
                 self.current_pu_LHCB = self.cmp_pileup(self.current_lumi_LHCB, how="ip8")
 
@@ -981,6 +1022,12 @@ class LumiModel:
                   phi_full_rad, experiment,
                   sepx = 0, sepy = 0, return_factors=False):
         
+        if self.collisions is not None:
+            bunch_intensity_p1, ex_norm_m1, ey_norm_m1, bl_4sigma_s1 = [
+                self.for_pairs(v, 1, "ip15") for v in (bunch_intensity_p1, ex_norm_m1, ey_norm_m1, bl_4sigma_s1)]
+            bunch_intensity_p2, ex_norm_m2, ey_norm_m2, bl_4sigma_s2 = [
+                self.for_pairs(v, 2, "ip15") for v in (bunch_intensity_p2, ex_norm_m2, ey_norm_m2, bl_4sigma_s2)]
+
         sigmaz_m = (bl_4sigma_s1+bl_4sigma_s2)/2./4.*clight
 
         sigmax_m = np.sqrt(ex_norm_m1/self.gamma*betastar_m_x+ex_norm_m2/self.gamma*betastar_m_x)/np.sqrt(2.)
@@ -1014,7 +1061,8 @@ class LumiModel:
             return FF*lumi_HO*W
     
 
-    def Lumi_integrals(self, number_of_bunches, betax = 0, betay= 0, x=0, px=0, y=0, py=0, ccx=0, ccy=0, ccrf=400e6,verbose=False, emit=None, flag="lumi"):
+    def Lumi_integrals(self, number_of_bunches, betax = 0, betay= 0, x=0, px=0, y=0, py=0, ccx=0, ccy=0, ccrf=400e6,verbose=False, emit=None, flag="lumi", ip="ip15"):
+        # ip: 'ip15' or 'ip8', which bunch pairs collide (per-bunch mode only)
   
         ccr12 = 1
         ccr34 = 1
@@ -1102,10 +1150,17 @@ class LumiModel:
             epsilon_y1=emit
             epsilon_y2=emit
 
+        N1, N2 = self.current_inten_B1, self.current_inten_B2
+        if self.collisions is not None:
+            N1, epsilon_x1, epsilon_y1, sigma_z1 = [self.for_pairs(v, 1, ip)
+                                                    for v in (N1, epsilon_x1, epsilon_y1, sigma_z1)]
+            N2, epsilon_x2, epsilon_y2, sigma_z2 = [self.for_pairs(v, 2, ip)
+                                                    for v in (N2, epsilon_x2, epsilon_y2, sigma_z2)]
+
         if flag == "lumi":
 
             return lumi_integrals.luminosity(f=self.frev, nb = number_of_bunches, 
-                                                    N1 = self.current_inten_B1, N2 =self.current_inten_B2,
+                                                    N1 = N1, N2 = N2,
                                                     x_1 = x, x_2 = -x, y_1 = y, y_2=-y,
                                                     px_1=px, px_2=-px, py_1=py, py_2=-py,
                                                     energy_tot1 = self.En*1e9, energy_tot2  =self.En*1e9,
@@ -1127,7 +1182,7 @@ class LumiModel:
         elif flag == "longitudinal luminous region":
             sigma_z_list = np.linspace(-0.09, 0.09, 100)
             return lumi_integrals.longitudinal_luminous_region(sigma_z_list, f=self.frev, nb = number_of_bunches, 
-                                                    N1 = self.current_inten_B1, N2 =self.current_inten_B2,
+                                                    N1 = N1, N2 = N2,
                                                     x_1 = x, x_2 = -x, y_1 = y, y_2=-y,
                                                     px_1=px, px_2=-px, py_1=py, py_2=-py,
                                                     energy_tot1 = self.En*1e9, energy_tot2  =self.En*1e9,
@@ -1535,23 +1590,29 @@ class LumiModel:
         theta = np.sqrt((1./19.9)/self.En**2)
         theta_x = theta/np.sqrt(2.)
         L = 1e-4*0.5*(self.current_lumi_CMS + self.current_lumi_ATLAS)/self.number_of_bunches_coll_ip15
+        L1 = L2 = L
+        if self.collisions is not None:
+            # each bunch's own luminosity in IP1/5 (0 if it does not collide there)
+            L1, L2 = [1e-4*0.5*(self.collisions.to_beam("ip5", beam, self.current_lumi_CMS)
+                                + self.collisions.to_beam("ip1", beam, self.current_lumi_ATLAS))
+                      /self.number_of_bunches_coll_ip15 for beam in (1, 2)]
 
-        den_x_dt = 0.5*nIP*self.gamma*self.current_betax*100*theta_x**2 * L * self.sigma_el_m2*1e4/self.current_inten_B1
+        den_x_dt = 0.5*nIP*self.gamma*self.current_betax*100*theta_x**2 * L1 * self.sigma_el_m2*1e4/self.current_inten_B1
         den_x_dt_mmmradpersec = den_x_dt*10*1000  
-        den_y_dt = 0.5*nIP*self.gamma*self.current_betay*100*theta_x**2 * L * self.sigma_el_m2*1e4/self.current_inten_B1
+        den_y_dt = 0.5*nIP*self.gamma*self.current_betay*100*theta_x**2 * L1 * self.sigma_el_m2*1e4/self.current_inten_B1
         den_y_dt_mmmradpersec = den_y_dt*10*1000 
 
-        den_dt = 0.5 * nIP * self.gamma*self.current_betax*100 * theta**2 * L * self.sigma_el_m2*1e4/self.current_inten_B1
+        den_dt = 0.5 * nIP * self.gamma*self.current_betax*100 * theta**2 * L1 * self.sigma_el_m2*1e4/self.current_inten_B1
         den_dt_mmmradpersec = den_dt*10*1000 
 
         self.dexdt1, self.deydt1, self.deconvdt1 = den_x_dt_mmmradpersec*1e-6, den_y_dt_mmmradpersec*1e-6, den_dt_mmmradpersec*1e-6
 
-        den_x_dt = 0.5*nIP*self.gamma*self.current_betax*100*theta_x**2 * L * self.sigma_el_m2*1e4/self.current_inten_B2
+        den_x_dt = 0.5*nIP*self.gamma*self.current_betax*100*theta_x**2 * L2 * self.sigma_el_m2*1e4/self.current_inten_B2
         den_x_dt_mmmradpersec = den_x_dt*10*1000 
-        den_y_dt = 0.5*nIP*self.gamma*self.current_betay*100*theta_x**2 * L * self.sigma_el_m2*1e4/self.current_inten_B2
+        den_y_dt = 0.5*nIP*self.gamma*self.current_betay*100*theta_x**2 * L2 * self.sigma_el_m2*1e4/self.current_inten_B2
         den_y_dt_mmmradpersec = den_y_dt*10*1000 
 
-        den_dt = 0.5 * nIP * self.gamma*self.current_betax*100 * theta**2 * L * self.sigma_el_m2*1e4/self.current_inten_B2
+        den_dt = 0.5 * nIP * self.gamma*self.current_betax*100 * theta**2 * L2 * self.sigma_el_m2*1e4/self.current_inten_B2
         den_dt_mmmradpersec = den_dt*10*1000 
 
         self.dexdt2, self.deydt2, self.deconvdt2 = den_x_dt_mmmradpersec*1e-6, den_y_dt_mmmradpersec*1e-6, den_dt_mmmradpersec*1e-6
@@ -1618,6 +1679,14 @@ class LumiModel:
     ########################################################################################################
 
     def Boff_losses_model(self, verbose=False):
+            if self.collisions is not None:
+                # per bunch: each bunch loses intensity by its own collisions, in every IP where it collides
+                for beam in (1, 2):
+                    lumi = ip_module.burn_off_luminosity_per_bunch(self, ip_module.in_collision(self), beam)
+                    intensity = getattr(self, f"current_inten_B{beam}")
+                    setattr(self, f"current_inten_B{beam}",
+                            intensity/(1. + self.dt_step*self.sigmaBOff_losses*lumi/intensity))
+                return
             
             # luminosity per colliding bunch, summed over the IPs (averaged burn-off: every bunch colliding in IP1/5
             # also gets the IP8 luminosity per bunch colliding in IP8)
@@ -1990,7 +2059,7 @@ class LumiModel:
         x_1 = -params[0]*np.sin(self.phi_ip8)
         y_1 = params[0]*np.cos(self.phi_ip8)
                             
-        current_lumi_LHCB = self.Lumi_integrals(self.number_of_bunches_coll_ip8, betax = self.betax_ip8, betay= self.betay_ip8, x=x_1, px=self.xing_ip8_x/2., y=y_1, py=self.xing_ip8_y/2., ccx=0, ccy=0, ccrf=400e6,verbose=False)
+        current_lumi_LHCB = self.Lumi_integrals(self.number_of_bunches_coll_ip8, betax = self.betax_ip8, betay= self.betay_ip8, x=x_1, px=self.xing_ip8_x/2., y=y_1, py=self.xing_ip8_y/2., ccx=0, ccy=0, ccrf=400e6,verbose=False, ip="ip8")
         current_lumi = np.mean(current_lumi_LHCB)/1e38
 
         if verbose:
@@ -2428,7 +2497,7 @@ class LumiModel:
         self.current_on_sep8_r= np.sqrt(self.current_on_sep8_x**2 + self.current_on_sep8_y**2)
         self.current_lumi_LHCB = self.Lumi_integrals(self.number_of_bunches_coll_ip8,
                                             betax = self.current_betax_ip8, betay= self.current_betay_ip8, 
-                                            x=self.current_on_sep8_x, px=self.current_xing_ip8_x/2., y=self.current_on_sep8_y, py=self.current_xing_ip8_y/2., verbose=False)
+                                            x=self.current_on_sep8_x, px=self.current_xing_ip8_x/2., y=self.current_on_sep8_y, py=self.current_xing_ip8_y/2., verbose=False, ip="ip8")
         self.current_pu_LHCB = self.cmp_pileup(self.current_lumi_LHCB, how="ip8")
         return res
     
