@@ -1,6 +1,6 @@
 """Run an HL-LHC luminosity estimate from a YAML configuration:
 
-    python3 example_hllhc.py config_2041.yaml [--output-dir DIR]
+    python3 example_hllhc.py config_2041.yaml [--output-dir DIR] [--workers N]
 
 The fill itself is lumimodel.run_fill (lumimodel/simulation.py); the outputs are written by
 lumimodel.outputs.save_outputs. Same as `lumimodel run config_2041.yaml`.
@@ -22,4 +22,4 @@ def parse_args():
 if __name__ == "__main__":
     args = parse_args()
     output_dir = args.output_dir or Path(__file__).resolve().parent / "outputs" / args.config.stem
-    run(args.config, output_dir)
+    run(args.config, output_dir, args.workers)

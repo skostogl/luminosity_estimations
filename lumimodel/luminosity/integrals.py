@@ -1,9 +1,12 @@
 #%%
 # https://lhcmaskdoc.web.cern.ch/ipynbs/luminosity_formula/luminosity_formula/
 # a modified version of G. Sterbini lumi model in https://gitlab.cern.ch/sterbini/lhcmaskdoc/-/blob/master/docs/ipynbs/luminosity_formula/luminosity_formula.ipynb
+import atexit
 import functools
 import inspect
+import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor
 import warnings
 import numpy as np
 from scipy import integrate, LowLevelCallable
@@ -538,6 +541,71 @@ def number_of_pairs(arguments):
     return next(iter(lengths.values()))
 
 
+# Parallel pairs: with set_workers(n), n > 1, the pairs are split into n contiguous blocks, integrated in n worker
+# processes. Every pair is integrated exactly as in the sequential loop, so the results are the same.
+
+_workers = 1
+_pool = None
+
+
+def set_workers(workers):
+    """Integrate the bunch pairs in this many processes (1, the default: in this process, one pair after the other)."""
+    global _workers
+    workers = 1 if workers is None else int(workers)
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1, got {workers}")
+    if workers != _workers:
+        shutdown_workers()
+        _workers = workers
+
+
+def shutdown_workers():
+    global _pool
+    if _pool is not None:
+        _pool.shutdown()
+        _pool = None
+
+
+atexit.register(shutdown_workers)
+
+
+def _worker_pool():
+    global _pool
+    if _pool is None:
+        methods = multiprocessing.get_all_start_methods()
+        context = multiprocessing.get_context("fork" if "fork" in methods else None)
+        _pool = ProcessPoolExecutor(max_workers=_workers, mp_context=context)
+    return _pool
+
+
+def _pairs(func, arguments, varying, n):
+    """func for each of the n pairs: the varying arguments take the pair's value, the others are shared."""
+    values = []
+    for i in range(n):
+        pair = dict(arguments)
+        for name in varying:
+            pair[name] = arguments[name][i:i + 1]
+        values.append(np.atleast_1d(func(**pair)))
+    return values
+
+
+def _pairs_in_worker(name, use_compiled, arguments, varying, n):
+    global USE_COMPILED_INTEGRANDS
+    USE_COMPILED_INTEGRANDS = use_compiled  # the parent's setting, also if it changed after the workers started
+    return _pairs(globals()[name].__wrapped__, arguments, varying, n)
+
+
+def _pairs_in_parallel(func, arguments, varying, n):
+    pool = _worker_pool()
+    edges = np.linspace(0, n, min(_workers, n) + 1).astype(int)
+    futures = []
+    for start, stop in zip(edges[:-1], edges[1:]):
+        block = {name: (value[start:stop] if name in varying else value) for name, value in arguments.items()}
+        futures.append(pool.submit(_pairs_in_worker, func.__name__, USE_COMPILED_INTEGRANDS, block, varying,
+                                   stop - start))
+    return [value for future in futures for value in future.result()]
+
+
 def per_bunch(func):
     signature = inspect.signature(func)
 
@@ -549,13 +617,9 @@ def per_bunch(func):
             return func(*args, **kwargs)
         varying = [name for name, value in arguments.items()
                    if name not in _NOT_PER_BUNCH and isinstance(value, np.ndarray) and np.size(value) > 1]
-        values = []
-        for i in range(n):
-            pair = dict(arguments)
-            for name in varying:
-                pair[name] = arguments[name][i:i + 1]
-            values.append(np.atleast_1d(func(**pair)))
-        return np.concatenate(values)
+        if _workers > 1:
+            return np.concatenate(_pairs_in_parallel(func, arguments, varying, n))
+        return np.concatenate(_pairs(func, arguments, varying, n))
 
     return wrapper
 

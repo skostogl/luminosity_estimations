@@ -110,7 +110,17 @@ that all collide in the same IPs, the per-bunch mode gives the averaged-mode
 results (checked by the tests).
 
 The cost grows with the number of pairs: every luminosity evaluation runs one
-integral per pair (about 2 ms each).
+integral per pair (about 2 ms each). A full 2748-bunch fill of
+`config_2041` takes about 4-5 hours in one process. To integrate the pairs in
+several processes, set
+
+```yaml
+filling_scheme:
+  workers: 8                  # default 1
+```
+
+or pass `--workers 8` on the command line. The results are identical; on an
+8-core machine the full-scheme fill runs about 5 times faster (roughly an hour).
 
 Outputs: `results.parquet` and the plots 1-5 use the mean over the bunches
 (pairs), in the averaged-mode layout; `results_per_bunch.parquet` has one value

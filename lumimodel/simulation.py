@@ -17,6 +17,7 @@ import numpy as np
 
 from . import ip, processes
 from . import schedule as schedule_module
+from .luminosity import integrals
 from .initial import fit_emittance_growth_from_data, synthetic_beam_data
 from .model import LumiModel
 
@@ -41,7 +42,12 @@ def bunch_by_bunch(config):
     return bool(((config or {}).get("filling_scheme") or {}).get("bunch_by_bunch", False))
 
 
-def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
+def worker_count(config):
+    """filling_scheme.workers (default 1): in the per-bunch mode, integrate the bunch pairs in this many processes."""
+    return int(((config or {}).get("filling_scheme") or {}).get("workers") or 1)
+
+
+def run_fill(config_path, beam_data=None, start_time=None, verbose=False, workers=None):
     """Simulate one fill.
 
     config_path: the YAML configuration.
@@ -49,6 +55,7 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
                by default, constant beam parameters from the config (initial.synthetic_beam_data).
     start_time: start of the synthetic time axis (default: now, UTC).
     verbose: the model's verbose printing during the fill.
+    workers: processes for the per-bunch luminosity integrals (default: filling_scheme.workers, or 1).
 
     Returns (model, results): the LumiModel after the fill, and the results table (LumiModel.dump_to_df).
     """
@@ -56,6 +63,7 @@ def run_fill(config_path, beam_data=None, start_time=None, verbose=False):
     per_bunch = bunch_by_bunch(model.config)
     if beam_data is None:
         beam_data = synthetic_beam_data(model, start_time, per_bunch=per_bunch)
+    integrals.set_workers(workers if workers is not None else worker_count(model.config))
     model.initialize(beam_data, bbb_or_avg="bbb" if per_bunch else "avg")
     model.verbose = verbose
 

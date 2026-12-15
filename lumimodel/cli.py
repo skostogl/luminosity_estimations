@@ -17,9 +17,11 @@ def add_run_arguments(parser):
     parser.add_argument("config", type=Path, help="YAML configuration file, for example config_2041.yaml")
     parser.add_argument("--output-dir", type=Path,
                         help="Output folder (default: outputs/<config filename without extension>)")
+    parser.add_argument("--workers", type=int,
+                        help="Processes for the per-bunch luminosity integrals (default: filling_scheme.workers, or 1)")
 
 
-def run(config, output_dir=None):
+def run(config, output_dir=None, workers=None):
     """Run the fill and write results.parquet and the plots; returns (model, results)."""
     import matplotlib
     if "matplotlib.pyplot" not in sys.modules:
@@ -35,7 +37,7 @@ def run(config, output_dir=None):
     output_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(config_path, output_dir / config_path.name)
 
-    model, results = run_fill(config_path)
+    model, results = run_fill(config_path, workers=workers)
     results = save_outputs(model, results, output_dir)
     return model, results
 
@@ -43,7 +45,7 @@ def run(config, output_dir=None):
 def main(argv=None):
     args = parse_args(argv)
     if args.command == "run":
-        run(args.config, args.output_dir)
+        run(args.config, args.output_dir, args.workers)
 
 
 if __name__ == "__main__":

@@ -77,6 +77,51 @@ class PerBunchLuminosityTest(unittest.TestCase):
             integrals.luminosity(**kwargs)
 
 
+class ParallelPairsTest(unittest.TestCase):
+    """set_workers(n): the pairs are integrated in n processes, with the same values as one after the other."""
+
+    def tearDown(self):
+        integrals.set_workers(1)
+
+    def test_same_values_as_sequential(self):
+        bunches = {name: per_bunch_kwargs(kwargs) for name, kwargs in SCENARIOS.items()}
+        z = Z_POINTS[0]
+        sequential = {name: (integrals.luminosity(**kw), integrals.luminosity_z(z, **kw))
+                      for name, kw in bunches.items()}
+        for workers in (2, 5):  # 5 workers for 3 pairs: one block per pair
+            integrals.set_workers(workers)
+            for name, kw in bunches.items():
+                with self.subTest(name, workers=workers):
+                    np.testing.assert_array_equal(integrals.luminosity(**kw), sequential[name][0])
+                    np.testing.assert_array_equal(integrals.luminosity_z(z, **kw), sequential[name][1])
+
+    def test_workers_follow_the_python_integrand_switch(self):
+        from unittest import mock
+        kwargs = per_bunch_kwargs(hllhc_kwargs())
+        integrals.set_workers(2)
+        integrals.luminosity(**kwargs)  # the workers start with the compiled integrands
+        with mock.patch.object(integrals, "USE_COMPILED_INTEGRANDS", False):
+            parallel = integrals.luminosity(**kwargs)
+            integrals.set_workers(1)
+            sequential = integrals.luminosity(**kwargs)
+        np.testing.assert_array_equal(parallel, sequential)
+
+    def test_errors_in_a_worker_reach_the_caller(self):
+        integrals.set_workers(2)
+        kwargs = per_bunch_kwargs(hllhc_kwargs())
+        kwargs["f"] = None
+        with self.assertRaises(TypeError):
+            integrals.luminosity(**kwargs)
+
+    def test_worker_count(self):
+        from lumimodel.simulation import worker_count
+        self.assertEqual(worker_count({}), 1)
+        self.assertEqual(worker_count({"filling_scheme": {"workers": None}}), 1)
+        self.assertEqual(worker_count({"filling_scheme": {"workers": 6}}), 6)
+        with self.assertRaises(ValueError):
+            integrals.set_workers(0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -171,6 +216,23 @@ class PerBunchFillTest(unittest.TestCase):
                 # IP8 only: least burn-off, and no elastic scattering from IP1/5
                 self.assertTrue(np.all(intensity[2] > intensity[:2]))
                 self.assertTrue(np.all(emittance[2] < emittance[:2]))
+
+    def test_parallel_fill_is_identical(self):
+        from lumimodel.luminosity import integrals
+        slots = [0, 1, 894, 895, 1788]
+        path = fill_config(self.tmp.name, "parallel", slots, slots)
+        try:
+            _, sequential = self.run_fill(path, start_time="2041-01-01", workers=1)
+            _, parallel = self.run_fill(path, start_time="2041-01-01", workers=3)
+        finally:
+            integrals.set_workers(1)
+        self.assertEqual(sequential.shape, parallel.shape)
+        for column in sequential.columns:
+            for a, b in zip(sequential[column], parallel[column]):
+                if isinstance(a, (np.ndarray, float, np.floating)):
+                    np.testing.assert_array_equal(a, b, err_msg=column)
+                else:
+                    self.assertEqual(a, b, column)
 
     def test_no_pairs_in_ip8_is_an_error(self):
         with self.assertRaises(ValueError):
