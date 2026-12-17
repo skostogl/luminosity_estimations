@@ -422,6 +422,26 @@ USE_COMPILED_INTEGRANDS = os.environ.get("LUMI_COMPILED_INTEGRANDS", "1") != "0"
 N_PARAMS = 68  # length of the params tuple built in luminosity() and luminosity_z()
 
 
+def _as_floats(params):
+    """The params tuple with every entry as a float (bool, int, float or 1-element array -> float); unchanged if an
+    entry is not a single number.
+
+    numba compiles a kernel once per combination of argument types. With mixed entries, e.g. x_1 = 0 (int) and
+    y_1 = 4e-6 (float) for one IP and the reverse for another, it was seen to run the version compiled for the other
+    types, turning the float separation into the integer 0: the result then depended on the earlier calls and on
+    PYTHONHASHSEED. With floats only there is a single version. The compiled integrands receive floats anyway."""
+    values = []
+    for p in params:
+        try:
+            a = np.asarray(p, dtype=float)
+        except (TypeError, ValueError):
+            return params
+        if a.size != 1:
+            return params
+        values.append(float(a.reshape(-1)[0]))
+    return tuple(values)
+
+
 @numba.njit(cache=True)
 def _params_from(xx, s):
     """The params tuple from the C array scipy passes to a callback, starting at index s."""
@@ -691,7 +711,7 @@ def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, 
         gamma_1 = gamma_2 = 0
 
 
-    params = (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
+    params = _as_floats((beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
     beta_y1, alpha_y1, epsilon_y1, betagamma_1, dy_1, dpy_1, deltap_p0_1,
     beta_y2, alpha_y2, epsilon_y2, betagamma_2, dy_2, dpy_2, deltap_p0_2,
@@ -700,7 +720,7 @@ def luminosity(f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, y_1=0, 
     CC_V_x_1, CC_f_x_1, CC_phase_x_1, CC_V_y_1, CC_f_y_1, CC_phase_y_1, 
     CC_V_x_2, CC_f_x_2, CC_phase_x_2, CC_V_y_2, CC_f_y_2, CC_phase_y_2, 
     energy_tot1, energy_tot2, br_1, br_2, clight, sigma_integration, verbose, q, gamma_1, gamma_2
-   )
+   ))
     
     if verbose:
         print(f"Sigma_x1 [um]: {sx1(0, params)*1e6}")
@@ -843,7 +863,7 @@ def luminosity_z(myz, f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, 
     else:
         gamma_1 = gamma_2 = 0
 
-    params = (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
+    params = _as_floats((beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1, 
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2, 
     beta_y1, alpha_y1, epsilon_y1, betagamma_1, dy_1, dpy_1, deltap_p0_1,
     beta_y2, alpha_y2, epsilon_y2, betagamma_2, dy_2, dpy_2, deltap_p0_2,
@@ -852,7 +872,7 @@ def luminosity_z(myz, f=11245.5, nb=2808, N1=1.15e11, N2=1.15e11, x_1=0, x_2=0, 
     CC_V_x_1, CC_f_x_1, CC_phase_x_1, CC_V_y_1, CC_f_y_1, CC_phase_y_1, 
     CC_V_x_2, CC_f_x_2, CC_phase_x_2, CC_V_y_2, CC_f_y_2, CC_phase_y_2, 
     energy_tot1, energy_tot2, br_1, br_2, clight, sigma_integration, verbose, q, gamma_1, gamma_2
-   )
+   ))
     
     if verbose:
         print(f"Sigma_x1 [um]: {sx1(0, params)*1e6}")
@@ -1194,7 +1214,7 @@ def luminosity_u(myu, direction="x",
     else:
         gamma_1 = gamma_2 = 0
 
-    params = (beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1,
+    params = _as_floats((beta_x1, alpha_x1, epsilon_x1, betagamma_1, dx_1, dpx_1, deltap_p0_1,
     beta_x2, alpha_x2, epsilon_x2, betagamma_2, dx_2, dpx_2, deltap_p0_2,
     beta_y1, alpha_y1, epsilon_y1, betagamma_1, dy_1, dpy_1, deltap_p0_1,
     beta_y2, alpha_y2, epsilon_y2, betagamma_2, dy_2, dpy_2, deltap_p0_2,
@@ -1203,7 +1223,7 @@ def luminosity_u(myu, direction="x",
     CC_V_x_1, CC_f_x_1, CC_phase_x_1, CC_V_y_1, CC_f_y_1, CC_phase_y_1,
     CC_V_x_2, CC_f_x_2, CC_phase_x_2, CC_V_y_2, CC_f_y_2, CC_phase_y_2,
     energy_tot1, energy_tot2, br_1, br_2, clight, sigma_integration, verbose, q, gamma_1, gamma_2
-   )
+   ))
 
     has_cc = not [CC_V_x_1, CC_V_y_1, CC_V_x_2, CC_V_y_2] == [0, 0, 0, 0]
 
